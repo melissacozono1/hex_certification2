@@ -51,10 +51,26 @@ Earlier previews created by hand with `hex context preview` (not by CI): `01a22d
 
 Latest run (`01a22d5c-...`, preview `01a22d5c-a00d-...`): pass 85%, 6.1 minutes, measures `objective-met` 100%, `correct-method` 87%, `answer-grounded` 87%. Failing cases: `hillclimb-pipeline-by-owner-customers` (1 of 5 attempts pass, expected for a hill-climbing case) and `baseline-stage-flags` (0 of 3). Earlier runs at 09:00 to 11:00 UTC belong to a previous 20-case version of the suite and are not part of this PR.
 
-## Not yet evidenced
-1. **Publish on merge.** The `publish-context` job has not run, because nothing has been merged to `main`. Publishing so far was done by hand with `hex context publish`. To prove A6, merge PR #4 and capture the run, or state clearly that the merge path was not exercised.
-2. **Log text of the preview step.** The GitHub logs need admin rights and the local `gh` token is invalid, so the log was not read. The evidence above comes from job and step conclusions, the PR comment and the Hex API.
-3. **Screenshot.** Add a screenshot of the PR comment and of the preview in Context Studio for the submission.
+## Evidence of publish on merge
+Checked 2026-11-30 through the GitHub API and the Hex CLI.
+
+| Item | Value |
+|---|---|
+| Merged PR | #5, "Feat/hex context capstone", merged 17:27:08 UTC, head `c4aecba`. PR #4 was closed without merging. |
+| Main commit | `5084468` "Merge pull request #5 from melissacozono1/feat/hex-context-capstone" |
+| CI run on `main` | https://github.com/melissacozono1/hex_certification2/actions/runs/46473474911, event `push`, **success**, 27 seconds |
+| Jobs | Lint success, Check Hex secrets success, **Publish Context to Production (Merge) success** (steps: checkout, "Publish Context to Workspace"), Validate, Preview & Test Context (PR) skipped, as designed |
+| Effect in Hex | `hex eval suite get hexpert-capstone-v2`: status ACTIVE, **version 5**, updated 17:27:34 UTC, `external_source` = repo `hex_certification2`, branch `main`, commit `5084468f7ed2b7d97a7704fe64645847b24cc4d4`, path `evals.yaml` |
+| Published suite content | 13 cases, including `baseline-arr-by-stage-one-per-customer` (11 baseline, 2 hill-climbing) |
+
+The published suite now comes from this repo. The earlier suites `hexpert-capstone-baseline-v1` and `-v2` still point to the old repo `hex_certification`. They are separate suite ids and were not changed.
+
+A6 now has all three parts: config in git, a successful preview on a PR, and a successful publish on merge to the default branch.
+
+## Still to do for the submission
+1. **Screenshots:** the PR comment with the preview link, the preview in Context Studio, and the green "Publish Context to Production (Merge)" job in the run above.
+2. **Logs:** the GitHub logs need admin rights and the local `gh` token is invalid, so the log text of the preview and publish steps was not read. The evidence comes from job and step conclusions, the PR comment and the Hex API.
+3. **Local clone:** `main` has moved (`5084468`). Run `git checkout main && git pull` before starting new work, or branch from `origin/main`.
 
 ## Risks and notes
 - **Cost.** Each CI attempt runs the whole suite, about 14 credits. Four attempts cost about 57 credits. Every push to the PR branch repeats it. Consider limiting the eval step to `evals.yaml`, `guides/**` and `semantic_models/**` changes, or to a manual trigger, before more pushes.
