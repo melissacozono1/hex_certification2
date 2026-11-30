@@ -1,93 +1,184 @@
-name: Hex Context CI
+name: Hex Context CI/CD Pipeline
 
-# One job covers both cases. hex-inc/action-context-toolkit@v2 has no mode input:
-# on pull requests it creates a context preview, on push to the default branch it publishes.
 on:
   pull_request:
+    branches: [main]
     paths:
-      - "hex.md"
-      - "guides/**"
-      - "semantic_models/**"
-      - "hex_context.config.json"
-      - "evals.yaml"
+      - 'hex.md'
+      - 'guides/**'
+      - 'semantic_models/**'
+      - 'hex_context.config.json'
+      - 'evals.yaml'
+      - '.yamllint.yml'
+      - '.github/workflows/**'
+      - '**/*.sql'
   push:
     branches: [main]
     paths:
-      - "hex.md"
-      - "guides/**"
-      - "semantic_models/**"
-      - "hex_context.config.json"
-      - "evals.yaml"
+      - 'hex.md'
+      - 'guides/**'
+      - 'semantic_models/**'
+      - 'hex_context.config.json'
+      - 'evals.yaml'
+      - '.yamllint.yml'
+      - '.github/workflows/**'
+      - '**/*.sql'
 
 permissions:
   contents: read
   pull-requests: write
 
 jobs:
-  hex-context:
+  # Valida sintaxe de YAML, JSON e SQL (SQL apenas se existirem arquivos .sql)
+  lint:
+    name: Lint (YAML, JSON, SQL)
     runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
 
-      - name: Preview on PR, publish on push to main
-        id: hex
-        uses: hex-inc/action-context-toolkit@v2
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: YAML lint (yamllint)
+        run: |
+          pip install --quiet yamllint==1.35.1
+          yamllint --strict -c .yamllint.yml .
+
+      - name: JSON lint
+        run: |
+          # json.tool falha com exit 1 em JSON invalido
+          FILES=$(git ls-files '*.json')
+          [ -n "$FILES" ] || { echo "Nenhum arquivo .json encontrado"; exit 0; }
+          STATUS=0
+          for f in $FILES; do
+            if python -m json.tool "$f" > /dev/null; then
+              echo "OK   $f"
+            else
+              echo "::error file=$f::JSON invalido"
+              STATUS=1
+            fi
+          done
+          exit $STATUS
+
+      - name: SQL lint (sqlfluff, somente se houver .sql)
+        run: |
+          FILES=$(git ls-files '*.sql')
+          if [ -z "$FILES" ]; then
+            echo "Nenhum arquivo .sql encontrado, passo ignorado"
+            exit 0
+          fi
+          pip install --quiet sqlfluff==3.2.5
+          # Dialeto snowflake: a conexao de dados do workspace e Snowflake
+          sqlfluff lint --dialect snowflake $FILES
+
+  # Garante que os secrets existem, estao preenchidos e tem o prefixo esperado.
+  # Os valores nunca sao impressos.
+  check-secrets:
+    name: Check Hex secrets
+    runs-on: ubuntu-latest
+    env:
+      HEX_WORKSPACE_TOKEN: ${{ secrets.HEX_WORKSPACE_TOKEN }}
+      HEX_CLI_LOGIN_TOKEN: ${{ secrets.HEX_CLI_LOGIN_TOKEN }}
+
+    steps:
+      - name: Validate secrets
+        run: |
+          STATUS=0
+          check() {
+            NAME="$1"; PREFIX="$2"; VALUE="${!NAME}"
+            if [ -z "$VALUE" ]; then
+              echo "::error::Secret $NAME nao existe ou esta vazio (em PRs de forks, secrets nao ficam disponiveis)"
+              STATUS=1
+            elif [[ "$VALUE" != "$PREFIX"* ]]; then
+              echo "::error::Secret $NAME deve iniciar com $PREFIX"
+              STATUS=1
+            else
+              echo "OK   $NAME presente e com prefixo $PREFIX"
+            fi
+          }
+          check HEX_WORKSPACE_TOKEN hxtw_
+          check HEX_CLI_LOGIN_TOKEN hxtp_
+          exit $STATUS
+
+  validate-and-preview:
+    name: Validate, Preview & Test Context (PR)
+    if: github.event_name == 'pull_request'
+    needs: [lint, check-secrets]
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      # Cria o preview do contexto e comenta o link no PR
+      - name: Create Context Preview
+        id: context_preview
+        uses: hex-inc/action-context-toolkit@v2.3.0
         env:
           GITHUB_TOKEN: ${{ github.token }}
         with:
-          token: ${{ secrets.HEX_API_TOKEN }}
-          comment_on_pr: true
+          token: ${{ secrets.HEX_WORKSPACE_TOKEN }}
+          comment_on_pr: "true"
 
-      # Eval roda no preview. continue-on-error enquanto o token nao tiver permissao de eval (403).
-      - name: Run evals against preview
-        if: github.event_name == 'pull_request'
+      # Usa o `hex` que a action deixa no PATH (mesma versão da CLI, sem nova instalação).
+      # Não bloqueante: evals falham com 403 até o token ganhar permissão de evals.
+      # Remover continue-on-error quando o token estiver corrigido.
+      - name: Run Evals Suite Against Preview
         continue-on-error: true
         env:
-          # The eval step authenticates with the personal API token stored in the secret
-          # HEX_CLI_LOGIN_TOKEN (the variable the Hex CLI reads for non-interactive login). Do not put the
-          # workspace token in this secret: that made the CLI report "credentials are for a different
-          # account or workspace than expected".
+          # A CLI 1.2026.11.12 (a da action) lê HEX_CLI_LOGIN_TOKEN; versões mais novas, HEX_WORKSPACE_TOKEN
           HEX_CLI_LOGIN_TOKEN: ${{ secrets.HEX_CLI_LOGIN_TOKEN }}
+          HEX_WORKSPACE_TOKEN: ${{ secrets.HEX_WORKSPACE_TOKEN }}
+          PREVIEW_ID: ${{ steps.context_preview.outputs.preview_id }}
         run: |
-          set -euo pipefail
-          curl -fsSL https://hex.tech/install.sh | bash
-          export PATH="$HOME/.local/bin:$PATH"
-          hash -r
           hex --version
-          hex auth login ci --update --hostname https://app.hex.tech --token-from-env HEX_CLI_LOGIN_TOKEN
-          hex auth status
+          echo "Preview ID: $PREVIEW_ID"
+          # Sobrescreve o perfil criado pela action (workspace token) com o token do CLI.
+          # Sem --update o CLI recusa credenciais de outra conta/workspace.
+          hex auth login --token-from-env HEX_CLI_LOGIN_TOKEN --update
+          # Executa a suíte de regressão apontando para o Preview ID gerado
+          hex eval run evals.yaml --preview-id "$PREVIEW_ID" --json > eval_run.json 2> eval_run.err || true
+          echo "--- stderr de hex eval run ---"
+          cat eval_run.err
+          echo "--- saída de hex eval run ---"
+          cat eval_run.json
+          echo "-----------------------------"
+          RUN_ID=$(jq -r '.eval_suite_run_id // .evalSuiteRunId // .run_id // .runId // .id // empty' eval_run.json)
+          if [ -z "$RUN_ID" ]; then
+            echo "::error::hex eval run não retornou o ID da execução (veja a saída acima)"
+            exit 1
+          fi
+          echo "Eval run: $RUN_ID"
 
-          # Always show what the API returned, on success and on failure. Calling hex inside a pipe or
-          # $(...) hid the error body and left only "exit code 1". This helper prints stdout and stderr
-          # in full and keeps the last stdout in $LAST_OUT for parsing.
-          LAST_OUT="$(mktemp)"
-          hexcall() {
-            local err rc
-            err="$(mktemp)"
-            set +e
-            hex "$@" >"$LAST_OUT" 2>"$err"
-            rc=$?
-            set -e
-            echo "::group::hex $* (exit code $rc)"
-            echo "--- stdout ---"
-            cat "$LAST_OUT"
-            echo "--- stderr ---"
-            cat "$err"
-            echo "::endgroup::"
-            if [ "$rc" -ne 0 ]; then
-              echo "::error title=hex $1 $2 failed (exit $rc)::$(cat "$LAST_OUT" "$err" | tr '\n' ' ' | cut -c1-900)"
-              echo "API response:"
-              cat "$LAST_OUT" "$err"
-            fi
-            return "$rc"
-          }
-
-          hexcall eval run evals.yaml --preview-id "${{ steps.hex.outputs.preview_id }}" --json
-          RUN_ID="$(jq -r '.id' "$LAST_OUT")"
-          echo "Eval run id: $RUN_ID"
-          for i in $(seq 1 40); do
-            hexcall eval get "$RUN_ID" --json
-            STATUS="$(jq -r '.status' "$LAST_OUT")"
-            [ "$STATUS" != "running" ] && break
-            sleep 30
+          # Runs são assíncronos: aguarda até ~20 min por um estado terminal
+          for i in $(seq 1 80); do
+            hex eval get "$RUN_ID" --json > eval_results.json
+            STATUS=$(jq -r '.status' eval_results.json)
+            echo "Status: $STATUS"
+            case "$STATUS" in COMPLETED|CANCELLED|ERRORED) break ;; esac
+            sleep 15
           done
+
+          # Exibe o resumo do resultado no log do GitHub Actions
+          jq '{status, pass_percentage, fail_percentage, partial_coverage, measures}' eval_results.json
+          [ "$STATUS" = "COMPLETED" ]
+
+  publish-context:
+    name: Publish Context to Production (Merge)
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [lint, check-secrets]
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      # Em push na branch padrão, a action publica o contexto em produção
+      - name: Publish Context to Workspace
+        uses: hex-inc/action-context-toolkit@v2.3.0
+        with:
+          token: ${{ secrets.HEX_WORKSPACE_TOKEN }}
