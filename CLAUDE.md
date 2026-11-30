@@ -88,7 +88,8 @@ The business rules are duplicated across `hex.md`, the guides, and the eval rubr
 - On PR: `hex-inc/action-context-toolkit` builds a context preview and comments on the PR. A second step then runs `hex eval run evals.yaml --preview-id <id>` and polls `hex eval get <run_id>` for up to about 20 minutes. That step is `continue-on-error: true` because the `HEX_WORKSPACE_TOKEN` secret currently lacks eval permission (403). Remove it once the token is fixed.
 - On push to `main`: the same action publishes the context to the production workspace.
 - The CLI shipped with the action (1.2026.11.12) reads `HEX_CLI_LOGIN_TOKEN`. Newer versions read `HEX_WORKSPACE_TOKEN`. The workflow sets both.
-- use ●	GitHub Action: hex-inc/action-context-toolkit automatically syncs guide files from GitHub to Hex on push or PR, and can comment on PRs with a summary and test link. Requires a HEX_API_TOKEN repo secret with the Guides read/write scope. See https://github.com/hex-inc/action-context-toolkit for more information.
+- The workflow uses `hex-inc/action-context-toolkit@v2` with a single job: `token` (secret `HEX_API_TOKEN`) is required, `comment_on_pr: true` needs `GITHUB_TOKEN` in env, and there is no mode input (PR means preview, push to the default branch means publish). Outputs are `preview_id` and `preview_link`.
+- GitHub Action: hex-inc/action-context-toolkit automatically syncs guide files from GitHub to Hex on push or PR, and can comment on PRs with a summary and test link. Requires a HEX_API_TOKEN repo secret with the Guides read/write scope. See https://github.com/hex-inc/action-context-toolkit for more information.
 To run evals locally, use the same commands against a preview (needs a workspace token): `hex eval run evals.yaml --preview-id <id> --json`, then `hex eval get <run_id> --json`.
 
 ## Written answers:

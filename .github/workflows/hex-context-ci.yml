@@ -1,5 +1,7 @@
 name: Hex Context CI
 
+# One job covers both cases. hex-inc/action-context-toolkit@v2 has no mode input:
+# on pull requests it creates a context preview, on push to the default branch it publishes.
 on:
   pull_request:
     paths:
@@ -21,41 +23,35 @@ permissions:
   contents: read
   pull-requests: write
 
-env:
-  HEX_API_TOKEN: ${{ secrets.HEX_API_TOKEN }}
-  HEX_WORKSPACE_TOKEN: ${{ secrets.HEX_WORKSPACE_TOKEN }}
-  HEX_CLI_LOGIN_TOKEN: ${{ secrets.HEX_WORKSPACE_TOKEN }}
-
 jobs:
-  preview:
-    if: github.event_name == 'pull_request'
+  hex-context:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Context preview
-        id: preview
-        uses: hex-inc/action-context-toolkit@v1
-        # Confirm inputs and version in https://github.com/hex-inc/action-context-toolkit
+
+      - name: Preview on PR, publish on push to main
+        id: hex
+        uses: hex-inc/action-context-toolkit@v2
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         with:
-          mode: preview
+          token: ${{ secrets.HEX_API_TOKEN }}
+          comment_on_pr: true
+
       # Eval roda no preview. continue-on-error enquanto o token nao tiver permissao de eval (403).
       - name: Run evals against preview
+        if: github.event_name == 'pull_request'
         continue-on-error: true
+        env:
+          HEX_WORKSPACE_TOKEN: ${{ secrets.HEX_WORKSPACE_TOKEN }}
+          HEX_CLI_LOGIN_TOKEN: ${{ secrets.HEX_WORKSPACE_TOKEN }}
         run: |
-          RUN_ID=$(hex eval run evals.yaml --preview-id "${{ steps.preview.outputs.preview-id }}" --json | jq -r '.id')
+          curl -fsSL https://hex.tech/install.sh | bash
+          export PATH="$HOME/.local/bin:$HOME/.hex/bin:$PATH"
+          RUN_ID=$(hex eval run evals.yaml --preview-id "${{ steps.hex.outputs.preview_id }}" --json | jq -r '.id')
           for i in $(seq 1 40); do
             STATUS=$(hex eval get "$RUN_ID" --json | jq -r '.status')
             [ "$STATUS" != "running" ] && break
             sleep 30
           done
           hex eval get "$RUN_ID" --json
-
-  publish:
-    if: github.event_name == 'push'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Publish context
-        uses: hex-inc/action-context-toolkit@v1
-        with:
-          mode: publish
