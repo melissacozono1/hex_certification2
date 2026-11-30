@@ -1,0 +1,72 @@
+id: accounts
+description: >
+  One row per account (20,000), including prospects and non-customers. Use it for firmographics only.
+  Never use it to count customers or sum ARR. Use the customers model for that.
+base_sql_table: B2B_DEMO_DATA.PROD.DIM_ACCOUNTS
+dimensions:
+  - id: account_id
+    type: string
+    description: A uuid for the account in Salesforce
+    unique: true
+  - id: account_name
+    type: string
+    description: The name of the account as it appears in Salesforce
+  - id: created_date
+    type: date
+    description: The date that the account was created in Salesforce
+  - id: account_segment_type
+    type: string
+    description: |
+      Employee-based segment. Allowed values (exact case and spelling): SMB, Mid-Market, Enterprise, Strategic, Other.
+      SMB = 100 employees or less, Mid-Market = 100 to 1,000, Enterprise = 1,000 to 10,000, Strategic = more than 10,000.
+      Other = segment not assigned.
+  - id: industry_group
+    type: string
+    description: |
+      The industry _group_ to which the company represented by the Salesforce account belongs.
+      As the name implies, an "industry group" groups like industries into broader buckets (eg.
+      `Agriculture`, `Finance`).
+  - id: industry
+    type: string
+    description: |
+      The specific industry to which the company represented by the Salesforce account belongs
+      (eg. `Business Intelligence (BI) Software`, `Lending & Brokerage`).
+  - id: account_score
+    type: string
+    description: >
+      Account fit score calculated based on firmographic data. A higher letter in the alphabet indicates a better score, A is better than B is better than C.
+
+      The meanings of the scores are as follows --
+
+      A Located in North America or Europe and founded after 2000
+      B Located in North America or Europe or founded after 2000
+      C Neither favorable geo or founding year, or both missing
+      X Disqualified based on industry (Edu, Govt), partners, competitors
+  - id: account_employees
+    type: number
+    description: |
+      The number of employees currently employed by the company represented by the Salesforce
+      account. We use this number to calculate our `account_segment_type`.
+  - id: account_owner_id
+    type: string
+    description: |
+      A uuid for the account owner ID in Salesforce
+  - id: account_owner_name
+    type: string
+    description: |
+      Name of the account executive (AE) who owns this account
+  - id: account_status
+    type: string
+    description: Current status of the account; either `Active` or `Inactive`
+  - id: sdr_owner_id
+    name: SDR Owner ID
+    type: string
+    description: A uuid for the SDR assigned to the account in Salesforce
+  - id: sdr_owner_name
+    name: SDR Owner Name
+    type: string
+    description: Name of the sales development representitive (SDR) who owns this account
+# No one-to-many relations to opportunities or campaign_members on purpose.
+# customers -> accounts is many_to_one, so a one_to_many here would open the path
+# customers -> accounts -> opportunities and fan out customer ARR.
+# opportunities and campaign_members still reach accounts through their own many_to_one relations.

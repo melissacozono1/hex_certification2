@@ -1,0 +1,14 @@
+extends: default
+
+ignore: |
+  .git/
+  .claude/
+
+rules:
+  # Descriptions in semantic models and eval criteria are long prose on purpose.
+  line-length: disable
+  # Hex semantic models and evals do not start with "---".
+  document-start: disable
+  # GitHub Actions uses the bare key "on:", which yamllint flags as a truthy value.
+  truthy:
+    check-keys: false

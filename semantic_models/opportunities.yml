@@ -1,0 +1,194 @@
+id: opportunities
+description: >
+  One row per opportunity (4,000). Source for pipeline, win rate, deal size and closed won ARR.
+  Opportunity ARR is deal-level value and is not customer ARR. Use the customers model for customer ARR.
+base_sql_table: B2B_DEMO_DATA.PROD.DIM_OPPORTUNITIES
+measures:
+  - id: opportunity_count
+    func: count_distinct
+    of: opportunity_id
+    description: Count of unique opportunities
+  - id: opportunity_arr_average
+    name: Opportunity ARR average
+    description: The average opportunity ARR
+    type: number
+    func: avg
+    of: arr
+  - id: forecasted_arr
+    name: Forecasted ARR
+    description: >
+      Sum of ARR across forecast categories Best Case, Commit, Pipeline and Closed, for New Business and
+      Expansion/Upsell. It INCLUDES deals already closed won, so it is not open pipeline. Use open_pipeline_arr
+      for open pipeline.
+    func: sum
+    of: arr
+    filters:
+      - expr_sql: "${stage_numeric} IN (0, 1, 2, 3, 4, 5, 8)"
+      - expr_sql: "${forecast_category} IN ('Best Case', 'Commit', 'Pipeline', 'Closed')"
+      - expr_sql: "${opportunity_type} IN ('New Business', 'Expansion/Upsell')"
+  - id: closed_won_arr
+    name: Closed Won ARR (New Business and Expansion only)
+    description: >
+      Sum of ARR for closed won New Business and Expansion/Upsell opportunities. EXCLUDES Renewal deals.
+      For closed won ARR across all opportunity types, use closed_won_arr_all_types.
+    func: sum
+    of: arr
+    filters:
+      - expr_sql: "${stage_numeric} = 8"
+      - is_won
+      - expr_sql: "${opportunity_type} IN ('New Business', 'Expansion/Upsell')"
+  - id: opportunity_count_stage_0
+    description: Count of new meetings booked attributed to New Business and Upsell opportunities
+    func: count_distinct
+    of: opportunity_id
+    filters:
+      - expr_sql: "${stage_0_date} IS NOT NULL"
+      - expr_sql: "${opportunity_type} IN ('New Business', 'Expansion/Upsell')"
+  - id: opportunity_count_stage_1_plus
+    description: Total count of opportunities
+    func: count_distinct
+    of: opportunity_id
+    filters:
+      - expr_sql: "${stage_1_date} IS NOT NULL"
+      - expr_sql: "${opportunity_type} IN ('New Business', 'Expansion/Upsell')"
+  - id: opportunity_count_closed_won
+    description: Count of opportunities closed won
+    func: count_distinct
+    of: opportunity_id
+    filters:
+      - expr_sql: "${closed_date} IS NOT NULL"
+      - is_won
+      - expr_sql: "${opportunity_type} IN ('New Business', 'Expansion/Upsell')"
+  - id: s0_to_closed_won_conversion_rate
+    description: Conversion rate of opportunities moving from Stage 0 to Closed Won
+    type: number
+    func_sql: "${opportunity_count_closed_won} * 1.0 / NULLIF(${opportunity_count_stage_0}, 0)"
+  - id: closed_won_arr_all_types
+    name: Closed Won ARR (all types)
+    description: Sum of ARR for closed won opportunities of every type (New Business, Expansion/Upsell and Renewal).
+    func: sum
+    of: arr
+    type: number
+    filters:
+      - is_closed
+      - is_won
+  - id: open_pipeline_arr
+    name: Open Pipeline ARR
+    description: Sum of ARR for opportunities that are still open (is_closed is false). Excludes closed won and closed lost.
+    func: sum
+    of: arr
+    type: number
+    filters:
+      - expr_sql: "NOT ${is_closed}"
+  - id: closed_deal_count
+    description: Count of closed opportunities, won or lost. Denominator of win_rate.
+    func: count_distinct
+    of: opportunity_id
+    filters:
+      - is_closed
+  - id: won_deal_count
+    description: Count of closed won opportunities of every type. Numerator of win_rate.
+    func: count_distinct
+    of: opportunity_id
+    filters:
+      - is_closed
+      - is_won
+  - id: win_rate
+    name: Win rate
+    description: Closed won deals divided by closed deals. Open deals are never in the denominator.
+    type: number
+    func_sql: "${won_deal_count} * 1.0 / NULLIF(${closed_deal_count}, 0)"
+  - id: sales_cycle_days_average
+    name: Average sales cycle (days)
+    description: Average days from stage 0 to close for closed won opportunities. Measured from stage_0_date, never from created_date.
+    type: number
+    func: avg
+    of: days_stage_0_to_close
+    filters:
+      - is_closed
+      - is_won
+dimensions:
+  - id: opportunity_id
+    type: string
+    description: A uuid for the opportunity in Salesforce
+    unique: true
+  - id: account_id
+    type: string
+    description: A uuid for the account in Salesforce
+  - id: opportunity_creator
+    type: string
+    description: The name of AE who created the opportunity
+  - id: opportunity_creator_id
+    type: string
+    description: The ID of the AE who created the opportunity
+  - id: stage_name
+    type: string
+    description: The full name of the stage the opportunity currently sits in
+  - id: stage_numeric
+    type: number
+    description: The numerical stage the opportunity currently sits in
+  - id: created_date
+    type: date
+    description: >
+      Date the opportunity was created in SFDC. UNRELIABLE for durations: it is later than closed_date for
+      about 43% of opportunities (1,712 of 4,000). Measure durations from stage_0_date.
+  - id: closed_date
+    type: date
+    description: The date when the opportunity closed won or closed lost
+  - id: stage_0_date
+    type: date
+    description: The date when the opportunity first hit stage 0 ("meeting booked")
+  - id: days_stage_0_to_close
+    type: number
+    expr_sql: "DATEDIFF('day', ${stage_0_date}, ${closed_date})"
+    description: Days from stage 0 (meeting booked) to close. The only valid base for sales cycle length.
+  - id: stage_1_date
+    type: date
+    description: The date when the opportunity first hit stage 1 ("upfunnel" or "became pipeline")
+  - id: first_touch_source
+    type: string
+    description: The first touch marketing source associated with the opportunity creation.
+  - id: forecast_category
+    type: string
+    description: |
+      A category assigned by tge sales team to estimate the likelihood of the opportunity being closed won
+
+      Best Case - the opportunity is expected to close this closed_quarter
+      Commit - the sales team is committing to close the opportunity this quarter
+      Pipeline - the opportunity is still expected to close, but not committed to the current closed_quarter
+      Ommited - the opportunity is still being worked but ommitted from pipeline
+      Closed - the opportunity is already closed
+  - id: loss_reason
+    type: string
+    description: If the opportunity is lost, provides a brief description of why it was lost
+  - id: opportunity_type
+    type: string
+    description: 'The type of the opportunity. Exactly three values: "New Business", "Renewal" and "Expansion/Upsell".'
+  - id: is_meeting_booked
+    type: boolean
+    description: Indicates if the opportunity is in stage 0
+  - id: is_up_funnel
+    type: boolean
+    description: Indicates if the opportunity is in stage 1 or 2
+  - id: is_down_funnel
+    type: boolean
+    description: Indicates if the opportunity is in stage 3 or 4.
+  - id: is_nurture
+    type: boolean
+    description: Indicates if the opportunity is in Nurture. We expect opportunities can remain here for some time.
+  - id: is_passed_to_self_serve
+    type: boolean
+    description: Indicates if the opportunity was passed to the self-serve motion. Overlaps with the other funnel flags. Use it only when the question names it.
+  - id: is_closed
+    type: boolean
+    description: Indicates whether the opportunity is open (i.e., the prospect is still undecided) or closed (the deal is either won or lost)
+  - id: is_won
+    type: boolean
+    description: Indicates if the opportunity has been closed and won, meaning the prospect has signed paperwork and agreed to become a customer or increase their spend
+  - id: arr
+    type: number
+    description: The Annual Recurring Revenue (ARR) attributed to the opportunity
+relations:
+  - id: accounts
+    type: many_to_one
+    join_sql: "${account_id} = ${accounts.account_id}"

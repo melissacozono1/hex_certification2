@@ -1,0 +1,116 @@
+id: customers
+description: >
+  One row per customer (1,368). Canonical source for customer ARR, customer counts, renewals and expansion.
+  There is deliberately no relation to opportunities: joining customers to opportunities on account_id
+  fans out (1,368 rows become 1,615) and inflates ARR. For a stage per customer use
+  latest_opportunity_stage_name, which holds one value per customer.
+base_sql_query: >
+  SELECT c.*,
+         s.STAGE_NAME AS latest_opportunity_stage_name,
+         s.STAGE_NUMERIC AS latest_opportunity_stage_numeric
+  FROM B2B_DEMO_DATA.PROD.DIM_CUSTOMERS c
+  LEFT JOIN (
+    SELECT ACCOUNT_ID, STAGE_NAME, STAGE_NUMERIC
+    FROM B2B_DEMO_DATA.PROD.DIM_OPPORTUNITIES
+    QUALIFY ROW_NUMBER() OVER (
+      PARTITION BY ACCOUNT_ID
+      ORDER BY STAGE_0_DATE DESC NULLS LAST, OPPORTUNITY_ID
+    ) = 1
+  ) s ON c.ACCOUNT_ID = s.ACCOUNT_ID
+measures:
+  - id: customer_count
+    func: count_distinct
+    of: customer_id
+    description: Count of unique customers. The only valid customer count. Never count accounts for this.
+  - id: customer_arr
+    name: Customer ARR
+    func: sum
+    of: total_arr
+    type: number
+    description: >
+      Canonical customer ARR (booked recurring revenue of active customers). Use for total ARR, recurring
+      revenue and ARR by region. Never derive customer ARR from opportunity ARR.
+  - id: customer_arr_average
+    name: Average ARR per customer
+    func: avg
+    of: total_arr
+    type: number
+    description: Average customer ARR across customers.
+  - id: expanded_customer_count
+    name: Expanded customers
+    func: count_distinct
+    of: customer_id
+    description: Customers with an expansion on record (last_expansion_date is not null).
+    filters:
+      - expr_sql: "${last_expansion_date} IS NOT NULL"
+  - id: renewals_due_count
+    name: Renewals due
+    func: count_distinct
+    of: customer_id
+    description: >
+      Customers with a renewal date on record. Always filter by renewal_date to a dated range that includes the
+      year. Churn is not in the data: there is no churn flag, so offer renewals due as the closest proxy and do
+      not invent a churn definition.
+    filters:
+      - expr_sql: "${renewal_date} IS NOT NULL"
+  - id: arr_up_for_renewal
+    name: ARR up for renewal
+    func: sum
+    of: total_arr
+    type: number
+    description: >
+      Customer ARR (total_arr) of customers with a renewal date on record. Always filter by renewal_date to a
+      dated range that includes the year. This is customer ARR, not opportunity ARR.
+    filters:
+      - expr_sql: "${renewal_date} IS NOT NULL"
+dimensions:
+  - id: customer_id
+    type: string
+    description: A uuid for the customer
+    unique: true
+  - id: account_id
+    type: string
+    description: A uuid for the associated account in Salesforce
+  - id: renewal_date
+    type: date
+    description: The date of the customer's next renewal
+  - id: land_date
+    type: date
+    description: The date the account first became a customer
+  - id: last_expansion_date
+    type: date
+    description: The date of the customer's last net new purchase
+  - id: total_arr
+    type: number
+    description: Total ARR of the customer from all land and expand purchases. Aggregate with the customer_arr measure.
+  - id: latest_opportunity_stage_name
+    type: string
+    description: >
+      Stage of the customer's most recent opportunity (latest stage_0_date), one value per customer. Use it
+      to cut customer ARR or customer counts by stage: each customer is counted once, so the grouped total
+      equals the ungrouped total. Customers with no opportunity have no value. This is not the stage of every
+      opportunity. For deal-level pipeline by stage use the opportunities model.
+  - id: latest_opportunity_stage_numeric
+    type: number
+    description: Numeric stage of the customer's most recent opportunity. Use it to sort latest_opportunity_stage_name.
+  - id: latitude
+    expr_sql: lat
+    type: string
+    description: The customer's latitude, based on address
+  - id: longitude
+    expr_sql: lon
+    type: string
+    description: The customer's longitude, based on address
+  - id: city
+    type: string
+    description: The customer's city, based on address
+  - id: country
+    type: string
+    description: The customer's country, based on address
+  - id: region
+    type: string
+    description: The customer's region, based on address
+relations:
+  - id: accounts
+    type: many_to_one
+    join_sql: "${account_id} = ${accounts.account_id}"

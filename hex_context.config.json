@@ -1,0 +1,29 @@
+{
+  "workspaceId": "epam",
+  "context": {
+    "workspaceContextPath": "hex.md",
+    "guidesDir": "guides/",
+    "semanticModelsDir": "semantic_models/"
+  },
+  "guides": [
+    {
+      "path": "hex.md"
+    },
+    {
+      "pattern": "guides/**/*.md"
+    }
+  ],
+  "semanticProjects": [
+    {
+      "id": "01a221cc-8895-7146-9f14-bda51872f6d3",
+      "path": "semantic_models"
+    }
+  ],
+  "evals": {
+    "suites": [
+      {
+        "path": "evals.yaml"
+      }
+    ]
+  }
+}
