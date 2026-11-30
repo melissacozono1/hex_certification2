@@ -52,7 +52,7 @@ jobs:
           export PATH="$HOME/.local/bin:$PATH"
           hash -r
           hex --version
-          hex auth login ci --hostname https://app.hex.tech --token-from-env HEX_WORKSPACE_TOKEN
+          hex auth login ci --update --hostname https://app.hex.tech --token-from-env HEX_WORKSPACE_TOKEN
           hex auth status
           RUN_ID=$(hex eval run evals.yaml --preview-id "${{ steps.hex.outputs.preview_id }}" --json | jq -r '.id')
           echo "Eval run id: $RUN_ID"
