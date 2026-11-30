@@ -43,12 +43,19 @@ jobs:
         if: github.event_name == 'pull_request'
         continue-on-error: true
         env:
+          # Only one token variable on purpose. Setting HEX_CLI_LOGIN_TOKEN as well made the CLI
+          # report "credentials are for a different account or workspace than expected".
           HEX_WORKSPACE_TOKEN: ${{ secrets.HEX_WORKSPACE_TOKEN }}
-          HEX_CLI_LOGIN_TOKEN: ${{ secrets.HEX_WORKSPACE_TOKEN }}
         run: |
+          set -euo pipefail
           curl -fsSL https://hex.tech/install.sh | bash
-          export PATH="$HOME/.local/bin:$HOME/.hex/bin:$PATH"
+          export PATH="$HOME/.local/bin:$PATH"
+          hash -r
+          hex --version
+          hex auth login ci --hostname https://app.hex.tech --token-from-env HEX_WORKSPACE_TOKEN
+          hex auth status
           RUN_ID=$(hex eval run evals.yaml --preview-id "${{ steps.hex.outputs.preview_id }}" --json | jq -r '.id')
+          echo "Eval run id: $RUN_ID"
           for i in $(seq 1 40); do
             STATUS=$(hex eval get "$RUN_ID" --json | jq -r '.status')
             [ "$STATUS" != "running" ] && break
