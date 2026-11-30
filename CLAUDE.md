@@ -98,6 +98,7 @@ To run evals locally, use the same commands against a preview (needs a workspace
 - A3 (guide library) evidence, trap coverage and open items are in `docs/a3-guide-library.md`.
 - A4 (endorsements and Governed/Endorsed mode) evidence and the enforcement decision are in `docs/a4-endorsements.md`.
 - A5 (semantic model) assessment, gaps and the proposed decision are in `docs/a5-semantic-model.md`.
+- A6 (context as code) evidence, CI runs, preview IDs and open items are in `docs/a6-context-as-code.md`.
 
 ## Evals Validation:
 - Before committing or running `evals.yaml`, validate it against `docs/hex-evals-spec.md` (source: https://learn.hex.tech/docs/agent-management/evals). Check the E1 to E10 list at the end of that file.
