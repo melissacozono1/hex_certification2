@@ -85,7 +85,7 @@ The business rules are duplicated across `hex.md`, the guides, and the eval rubr
 ## CI/CD (`.github/workflows/hex-context-ci.yml`)
 - Before commit a guide, yaml file from hex, check if syntax is according its spec
 - Triggers only on changes to `hex.md`, `guides/**`, `semantic_models/**`, `hex_context.config.json`, or `evals.yaml` (PRs and pushes).
-- On PR: `hex-inc/action-context-toolkit` builds a context preview and comments on the PR. A second step then runs `hex eval run evals.yaml --preview-id <id>` and polls `hex eval get <run_id>` for up to about 20 minutes. That step is `continue-on-error: true` and it now authenticates with the `HEX_API_TOKEN` secret (not the workspace token), which may still lack eval permission (403). Remove it once the token is fixed.
+- On PR: `hex-inc/action-context-toolkit` builds a context preview and comments on the PR. A second step then runs `hex eval run evals.yaml --preview-id <id>` and polls `hex eval get <run_id>` for up to about 20 minutes. That step is `continue-on-error: true` and it authenticates with the `HEX_CLI_LOGIN_TOKEN` secret (the API token, not the workspace token), which may still lack eval permission (403). Remove it once the token is fixed.
 - On push to `main`: the same action publishes the context to the production workspace.
 - The CLI shipped with the action (1.2026.11.12) reads `HEX_CLI_LOGIN_TOKEN`. Newer versions read `HEX_WORKSPACE_TOKEN`. The workflow sets both.
 - The workflow uses `hex-inc/action-context-toolkit@v2` with a single job: `token` (secret `HEX_API_TOKEN`) is required, `comment_on_pr: true` needs `GITHUB_TOKEN` in env, and there is no mode input (PR means preview, push to the default branch means publish). Outputs are `preview_id` and `preview_link`.
