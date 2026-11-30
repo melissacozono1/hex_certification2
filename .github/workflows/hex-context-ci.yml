@@ -1,0 +1,61 @@
+name: Hex Context CI
+
+on:
+  pull_request:
+    paths:
+      - "hex.md"
+      - "guides/**"
+      - "semantic_models/**"
+      - "hex_context.config.json"
+      - "evals.yaml"
+  push:
+    branches: [main]
+    paths:
+      - "hex.md"
+      - "guides/**"
+      - "semantic_models/**"
+      - "hex_context.config.json"
+      - "evals.yaml"
+
+permissions:
+  contents: read
+  pull-requests: write
+
+env:
+  HEX_API_TOKEN: ${{ secrets.HEX_API_TOKEN }}
+  HEX_WORKSPACE_TOKEN: ${{ secrets.HEX_WORKSPACE_TOKEN }}
+  HEX_CLI_LOGIN_TOKEN: ${{ secrets.HEX_WORKSPACE_TOKEN }}
+
+jobs:
+  preview:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Context preview
+        id: preview
+        uses: hex-inc/action-context-toolkit@v1
+        # Confirm inputs and version in https://github.com/hex-inc/action-context-toolkit
+        with:
+          mode: preview
+      # Eval roda no preview. continue-on-error enquanto o token nao tiver permissao de eval (403).
+      - name: Run evals against preview
+        continue-on-error: true
+        run: |
+          RUN_ID=$(hex eval run evals.yaml --preview-id "${{ steps.preview.outputs.preview-id }}" --json | jq -r '.id')
+          for i in $(seq 1 40); do
+            STATUS=$(hex eval get "$RUN_ID" --json | jq -r '.status')
+            [ "$STATUS" != "running" ] && break
+            sleep 30
+          done
+          hex eval get "$RUN_ID" --json
+
+  publish:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish context
+        uses: hex-inc/action-context-toolkit@v1
+        with:
+          mode: publish

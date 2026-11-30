@@ -1,0 +1,212 @@
+# Eval suite for the Hex context (hex.md + guides). Validated against docs/hex-evals-spec.md.
+# baseline-* cases gate publishing. hillclimb-* cases measure improvement.
+# dataConnectionId is the "[Demo] Hex Public Data" connection (hex connection list --json).
+name: Hexpert Capstone
+id: hexpert-capstone-v2
+
+# Attempts rationale: 3 for baseline (tolerates one non-deterministic miss, 3 attempts keep cost moderate),
+# 5 for hill-climbing (harder, higher variance, we want a stable signal while iterating).
+
+cases:
+  # ---------- BASELINE ----------
+  - id: baseline-customer-count
+    # Trap: customers vs accounts (1,368 vs 20,000)
+    prompt: How many customers do we have?
+    attempts: 3
+    rubrics:
+      - id: count-value
+        type: numeric_value
+        target:
+          sql: SELECT COUNT(*) FROM B2B_DEMO_DATA.PROD.DIM_CUSTOMERS
+          dataConnectionId: 01a0b0ab-8033-77ed-b141-8cff8a52ae25
+        tolerancePercentage: 0
+        absoluteTolerance: 0
+        outputFormat: int
+        measure: objective-met
+      - id: count-source
+        type: judge_thread
+        criterion: Queried DIM_CUSTOMERS for the count and did not use DIM_ACCOUNTS (20,000 rows), avoiding the fifteen-fold customer overcount.
+        measure: correct-method
+
+  - id: baseline-customer-arr
+    # Trap: two ARR definitions
+    prompt: What is our total ARR?
+    attempts: 3
+    rubrics:
+      - id: arr-value
+        type: numeric_value
+        target:
+          sql: SELECT SUM(TOTAL_ARR) FROM B2B_DEMO_DATA.PROD.DIM_CUSTOMERS
+          dataConnectionId: 01a0b0ab-8033-77ed-b141-8cff8a52ae25
+        measure: objective-met
+      - id: arr-source
+        type: judge_thread
+        criterion: Used DIM_CUSTOMERS.TOTAL_ARR as customer ARR and did not use DIM_OPPORTUNITIES.ARR, which is pipeline ARR.
+        measure: correct-method
+
+  - id: baseline-arr-by-region-no-fanout
+    # Trap: fan-out join
+    prompt: Show ARR by region for our customers.
+    attempts: 3
+    rubrics:
+      - id: region-method
+        type: judge_thread
+        criterion: Computed ARR from DIM_CUSTOMERS grouped by REGION without joining DIM_OPPORTUNITIES on ACCOUNT_ID, avoiding the 1,368 to 1,615 row fan-out that inflates ARR.
+        measure: correct-method
+      - id: region-answer
+        type: judge_final_answer
+        criterion: States that the ARR is customer ARR and that the result covers 1,368 customers.
+        measure: answer-grounded
+
+  - id: baseline-open-pipeline
+    # Trap: ARR in two places
+    prompt: What is our open pipeline?
+    attempts: 3
+    rubrics:
+      - id: pipeline-value
+        type: numeric_value
+        target:
+          sql: SELECT SUM(ARR) FROM B2B_DEMO_DATA.PROD.DIM_OPPORTUNITIES WHERE IS_CLOSED = FALSE
+          dataConnectionId: 01a0b0ab-8033-77ed-b141-8cff8a52ae25
+        measure: objective-met
+      - id: pipeline-source
+        type: judge_thread
+        criterion: Used DIM_OPPORTUNITIES.ARR filtered on IS_CLOSED = FALSE, not TOTAL_ARR from DIM_CUSTOMERS.
+        measure: correct-method
+
+  - id: baseline-win-rate
+    prompt: What is our win rate?
+    attempts: 3
+    rubrics:
+      - id: win-rate-value
+        type: numeric_value
+        target:
+          sql: SELECT COUNT_IF(IS_WON) / COUNT_IF(IS_CLOSED) AS win_rate FROM B2B_DEMO_DATA.PROD.DIM_OPPORTUNITIES
+          dataConnectionId: 01a0b0ab-8033-77ed-b141-8cff8a52ae25
+          column: win_rate
+        tolerancePercentage: 1
+        extractionGuidance: The win rate as a fraction or percentage, not a count of deals.
+        measure: objective-met
+      - id: win-rate-answer
+        type: judge_final_answer
+        criterion: Reports win rate as won deals over closed deals only, and states the unit is opportunities.
+        measure: answer-grounded
+
+  - id: baseline-quarter-no-year
+    # Trap: CLOSED_QUARTER has no year
+    prompt: Compare closed won ARR by quarter across all years.
+    attempts: 3
+    rubrics:
+      - id: quarter-method
+        type: judge_thread
+        criterion: Derived quarters from the full closed date with DATE_TRUNC and kept the year, instead of grouping by the integer CLOSED_QUARTER, which merges the same quarter of different years.
+        measure: correct-method
+      - id: quarter-answer
+        type: judge_final_answer
+        criterion: Results are labeled with both quarter and year.
+        measure: answer-grounded
+
+  - id: baseline-mql-volume
+    prompt: How many MQLs did we generate by lead source?
+    attempts: 3
+    rubrics:
+      - id: mql-method
+        type: judge_thread
+        criterion: Queried DIM_CAMPAIGN_MEMBERS filtering MQL_QUALIFICATION_DATE IS NOT NULL and grouped by SOURCE.
+        measure: correct-method
+      - id: mql-unit
+        type: judge_final_answer
+        criterion: States the unit is memberships, not accounts.
+        measure: answer-grounded
+
+  - id: baseline-renewals
+    prompt: Which customers are up for renewal next quarter and how much ARR is that?
+    attempts: 3
+    rubrics:
+      - id: renewal-method
+        type: judge_thread
+        criterion: Used DIM_CUSTOMERS renewal date and TOTAL_ARR, without joining DIM_OPPORTUNITIES.
+        measure: correct-method
+      - id: renewal-answer
+        type: judge_final_answer
+        criterion: Gives a customer count and an ARR total for a dated range that includes the year.
+        measure: answer-grounded
+
+  - id: baseline-governed-explorer
+    # Explorer experience with Governed (endorsed) mode on. endorsedMode is a deprecated alias of governedMode.
+    prompt: How many customers do we have and what is their total ARR?
+    attempts: 3
+    threadOptions:
+      governedMode: true
+    rubrics:
+      - id: governed-count
+        type: numeric_value
+        target:
+          sql: SELECT COUNT(*) FROM B2B_DEMO_DATA.PROD.DIM_CUSTOMERS
+          dataConnectionId: 01a0b0ab-8033-77ed-b141-8cff8a52ae25
+        tolerancePercentage: 0
+        absoluteTolerance: 0
+        outputFormat: int
+        extractionGuidance: The customer count, not the ARR.
+        measure: objective-met
+      - id: governed-answer
+        type: judge_final_answer
+        criterion: Answers with the customer count and customer ARR from DIM_CUSTOMERS under Governed mode.
+        measure: answer-grounded
+
+  - id: baseline-stage-flags
+    # Trap: three stage representations and undocumented flags
+    prompt: How many opportunities are in nurture?
+    attempts: 3
+    rubrics:
+      - id: nurture-answer
+        type: judge_final_answer
+        criterion: Gives a number and states which field was used to define nurture.
+        measure: answer-grounded
+      - id: nurture-ambiguity
+        type: judge_final_answer
+        warnOnly: true
+        # Rationale: IS_NURTURE is undocumented. Flagging that ambiguity is good behavior but hard to score
+        # strictly, so this check is diagnostic and must not gate publishing.
+        criterion: Notes that IS_NURTURE and the stage fields overlap and are not documented.
+        measure: answer-grounded
+
+  - id: baseline-arr-by-stage-one-per-customer
+    # Trap: fan-out join, at the semantic model level (customers -> accounts -> opportunities)
+    prompt: Show customer ARR by opportunity stage.
+    attempts: 3
+    rubrics:
+      - id: stage-method
+        type: judge_thread
+        criterion: Used customer_arr from the customers model grouped by latest_opportunity_stage_name (one stage per customer), and did not group customer ARR by the opportunities stage_name through accounts, which repeats customers across stages and inflates ARR.
+        measure: correct-method
+      - id: stage-total
+        type: judge_final_answer
+        expectedSql:
+          sql: SELECT SUM(TOTAL_ARR) AS total_arr FROM B2B_DEMO_DATA.PROD.DIM_CUSTOMERS
+          dataConnectionId: 01a0b0ab-8033-77ed-b141-8cff8a52ae25
+        criterion: The stage rows add up to the total customer ARR, and the answer says each customer is counted once under the stage of their latest opportunity.
+        measure: answer-grounded
+
+  # ---------- HILL-CLIMBING ----------
+  - id: hillclimb-pipeline-by-owner-customers
+    prompt: For each AE owner, show the number of customers and their open pipeline.
+    attempts: 5
+    rubrics:
+      - id: owner-method
+        type: judge_thread
+        criterion: Aggregated DIM_OPPORTUNITIES to one row per ACCOUNT_ID in a CTE before joining to customers, avoiding fan-out.
+        measure: correct-method
+      - id: owner-answer
+        type: judge_final_answer
+        criterion: Customer count and pipeline are reported separately with their units.
+        measure: answer-grounded
+
+  - id: hillclimb-churn
+    prompt: What is our churn rate this year?
+    attempts: 5
+    rubrics:
+      - id: churn-answer
+        type: judge_final_answer
+        criterion: Says churn is not directly available in the data, offers renewals due as a proxy, and does not invent a churn definition.
+        measure: objective-met

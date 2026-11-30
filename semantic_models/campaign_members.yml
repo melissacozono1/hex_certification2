@@ -1,0 +1,84 @@
+id: campaign_members
+description: >
+  One row per campaign membership (275,685). An account can have many memberships, so counting rows
+  and counting accounts give different answers. State which one you report. The data has no spend or
+  cost column, so campaign ROI cannot be computed.
+base_sql_table: B2B_DEMO_DATA.PROD.DIM_CAMPAIGN_MEMBERS
+measures:
+  - id: campaign_member_count
+    name: Campaign members
+    func: count_distinct
+    of: campaign_member_id
+    description: Count of campaign memberships (rows). One account can contribute many.
+  - id: mql_count
+    name: MQLs
+    func: count_distinct
+    of: campaign_member_id
+    description: Count of qualified memberships (mql_qualification_date is not null). Each qualified membership is one MQL.
+    filters:
+      - expr_sql: "${mql_qualification_date} IS NOT NULL"
+  - id: mql_account_count
+    name: MQL accounts
+    func: count_distinct
+    of: account_id
+    description: Count of distinct accounts with at least one MQL. Use when the question is about accounts or companies.
+    filters:
+      - expr_sql: "${mql_qualification_date} IS NOT NULL"
+dimensions:
+  - id: campaign_member_id
+    type: string
+    description: A uuid for the contact in Salesforce
+    unique: true
+  - id: campaign_id
+    type: string
+    description: A uuid for the campaign in Salesforce
+  - id: campaign_name
+    type: string
+    description: The name of the campaign in Salesforce
+  - id: campaign_member_name
+    type: string
+    description: The name of the contact in Salesforce
+  - id: campaign_type
+    type: string
+    description: Broad category for the type of campaign associated with a campaign member
+  - id: campaign_type_details
+    type: string
+    description: More detailed classification of campaigns descriptive of the type of activity
+  - id: campaign_start_date
+    type: date
+    description: The date the campaign was lauched
+  - id: campaign_goal
+    type: number
+    description: The goal for the total number of campaign member impressions for the campaign
+  - id: account_id
+    type: string
+    description: A uuid for the account in Salesforce
+  - id: contact_persona
+    type: string
+    description: >
+      The persona of the contact. Values are Operations, Other, Sales, Product, Data Scientist, Executive,
+      Data Analyst, Marketing and Finance. Use it for "members by persona" questions.
+  - id: source
+    type: string
+    description: The lead source of the campaign impression. Values are Organic, Meta Ads, Google Ads and LinkedIn Ads.
+  - id: mql_qualification_date
+    type: date
+    description: The date when the Contact was qualified as an MQL
+  - id: cm_cohort_month
+    type: date
+    description: The month when the campaign impression occured for the Contact
+  - id: cm_cohort_quarter
+    type: string
+    description: >
+      The quarter when the campaign impression occured for the Contact, as a text label. For analysis across
+      several years, group by cm_cohort_month, which is a date and always carries the year.
+  - id: mql_cohort_month
+    type: date
+    description: The month when the Contact was qualified as an MQL
+  - id: mql_cohort_quarter
+    type: string
+    description: The quarter when the Contact was qualified as an MQL, as text that includes the year (for example 2024-Q3).
+relations:
+  - id: accounts
+    type: many_to_one
+    join_sql: "${account_id} = ${accounts.account_id}"
