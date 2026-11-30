@@ -54,11 +54,38 @@ jobs:
           hex --version
           hex auth login ci --update --hostname https://app.hex.tech --token-from-env HEX_WORKSPACE_TOKEN
           hex auth status
-          RUN_ID=$(hex eval run evals.yaml --preview-id "${{ steps.hex.outputs.preview_id }}" --json | jq -r '.id')
+
+          # Always show what the API returned, on success and on failure. Calling hex inside a pipe or
+          # $(...) hid the error body and left only "exit code 1". This helper prints stdout and stderr
+          # in full and keeps the last stdout in $LAST_OUT for parsing.
+          LAST_OUT="$(mktemp)"
+          hexcall() {
+            local err rc
+            err="$(mktemp)"
+            set +e
+            hex "$@" >"$LAST_OUT" 2>"$err"
+            rc=$?
+            set -e
+            echo "::group::hex $* (exit code $rc)"
+            echo "--- stdout ---"
+            cat "$LAST_OUT"
+            echo "--- stderr ---"
+            cat "$err"
+            echo "::endgroup::"
+            if [ "$rc" -ne 0 ]; then
+              echo "::error title=hex $1 $2 failed (exit $rc)::$(cat "$LAST_OUT" "$err" | tr '\n' ' ' | cut -c1-900)"
+              echo "API response:"
+              cat "$LAST_OUT" "$err"
+            fi
+            return "$rc"
+          }
+
+          hexcall eval run evals.yaml --preview-id "${{ steps.hex.outputs.preview_id }}" --json
+          RUN_ID="$(jq -r '.id' "$LAST_OUT")"
           echo "Eval run id: $RUN_ID"
           for i in $(seq 1 40); do
-            STATUS=$(hex eval get "$RUN_ID" --json | jq -r '.status')
+            hexcall eval get "$RUN_ID" --json
+            STATUS="$(jq -r '.status' "$LAST_OUT")"
             [ "$STATUS" != "running" ] && break
             sleep 30
           done
-          hex eval get "$RUN_ID" --json
